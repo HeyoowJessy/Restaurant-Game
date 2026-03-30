@@ -1,0 +1,249 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Fast Food Challenge: Auto-Advance</title>
+    <style>
+        :root {
+            --ff-red: #d90429;
+            --ff-yellow: #ffb703;
+            --ff-blue: #023e8a;
+            --panel: rgba(255, 255, 255, 0.95);
+        }
+        body { 
+            font-family: 'Arial Black', sans-serif; 
+            background: url('https://images.unsplash.com/photo-1552566626-52f8b828add9?auto=format&fit=crop&q=80&w=2070') no-repeat center center fixed;
+            background-size: cover;
+            margin: 0; display: flex; flex-direction: column; align-items: center; height: 100vh; overflow: hidden;
+        }
+        
+        #setup-overlay { position: fixed; top:0; left:0; width:100%; height:100%; background: rgba(0,0,0,0.9); display: flex; justify-content: center; align-items: center; z-index: 1000; color: white; flex-direction: column; }
+        #error-x { position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: rgba(217, 4, 41, 0.4); display: none; justify-content: center; align-items: center; z-index: 500; pointer-events: none; }
+        #error-x span { font-size: 30rem; color: white; text-shadow: 0 0 50px #000; }
+
+        .header-ui { display: flex; width: 95%; justify-content: space-between; align-items: center; padding: 10px; background: var(--panel); border-radius: 0 0 20px 20px; border: 4px solid var(--ff-red); }
+        .game-wrapper { display: flex; width: 98vw; height: 75vh; gap: 15px; margin-top: 15px; }
+
+        .sidebar { width: 250px; background: var(--panel); border-radius: 20px; padding: 15px; border: 5px solid var(--ff-blue); display: flex; flex-direction: column; }
+        .group-row { display: flex; justify-content: space-between; padding: 12px; margin-bottom: 8px; border-radius: 12px; background: white; border: 2px solid #ccc; cursor: pointer; }
+        .active-group { border: 4px solid var(--ff-red); background: #ffeaed; transform: scale(1.02); box-shadow: 0 0 15px var(--ff-red); }
+
+        .shop { flex: 1; background: var(--panel); border-radius: 30px; padding: 20px; border: 8px solid var(--ff-yellow); display: flex; flex-direction: column; }
+        .grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; flex-grow: 1; }
+        .item-card { background: white; border-radius: 15px; border: 3px solid #ddd; cursor: pointer; display: flex; flex-direction: column; align-items: center; justify-content: space-between; padding: 10px; }
+        .item-name { font-size: 0.9rem; color: #333; text-transform: uppercase; text-align: center; }
+        .emoji { font-size: 3.2rem; }
+        .price-tag { background: var(--ff-blue); color: white; padding: 2px 8px; border-radius: 8px; font-size: 1rem; }
+
+        .receipt { width: 300px; background: #fff; border: 2px dashed #000; padding: 15px; display: flex; flex-direction: column; }
+        #receipt-content { flex-grow: 1; overflow-y: auto; font-family: monospace; font-size: 1.1rem; }
+        .total-line { font-size: 1.5rem; border-top: 3px double #000; padding-top: 10px; font-weight: bold; }
+
+        .btn { padding: 12px 20px; border-radius: 12px; border: none; cursor: pointer; font-size: 1.2rem; font-weight: bold; }
+        .btn-green { background: #2dc653; color: white; width: 100%; font-size: 1.8rem; margin-top: 10px; }
+        .btn-speaker { background: var(--ff-yellow); font-size: 3rem; border-radius: 50%; width: 90px; height: 90px; }
+        .timer-box { font-size: 2.5rem; color: var(--ff-red); font-weight: 900; }
+    </style>
+</head>
+<body>
+
+<div id="setup-overlay">
+    <h1>PENGUIN DINER SETUP</h1>
+    <p>Select number of groups:</p>
+    <div>
+        <button class="btn" style="background:var(--ff-blue); color:white;" onclick="initGame(6)">6 GROUPS</button>
+        <button class="btn" style="background:var(--ff-blue); color:white;" onclick="initGame(7)">7 GROUPS</button>
+        <button class="btn" style="background:var(--ff-blue); color:white;" onclick="initGame(8)">8 GROUPS</button>
+    </div>
+</div>
+
+<div id="error-x"><span>❌</span></div>
+
+<div class="header-ui">
+    <div class="timer-box">⏱ <span id="clock">60</span>s</div>
+    <button class="btn btn-speaker" onclick="replayOrder()">🔊</button>
+    <button class="btn" id="start-btn" style="background:var(--ff-red); color:white; font-size:1.5rem;" onclick="startRound()">START ROUND</button>
+</div>
+
+<div class="game-wrapper">
+    <div class="sidebar">
+        <h3 style="text-align:center; margin-top:0;">GROUP SCORES</h3>
+        <div id="scores-container" style="flex-grow:1"></div>
+        <p style="font-size:0.8rem; text-align:center;">Highlight moves automatically!</p>
+    </div>
+
+    <div class="shop">
+        <div class="grid" id="menu-grid"></div>
+        <div style="display:flex; gap:10px;">
+            <button class="btn" style="background:#6c757d; color:white;" onclick="undo()">UNDO</button>
+            <button class="btn btn-green" onclick="submitOrder()">SUBMIT ORDER</button>
+        </div>
+    </div>
+
+    <div class="receipt">
+        <h3 style="text-align:center; margin:0;">RECEIPT</h3>
+        <hr>
+        <div id="receipt-content"></div>
+        <div class="total-line">TOTAL: $<span id="total-val">0</span></div>
+    </div>
+</div>
+
+<script>
+    const foodItems = [
+        { name: 'Cookies', emoji: '🍪' }, { name: 'Strawberry Pie', emoji: '🥧' },
+        { name: 'Coffee', emoji: '☕' }, { name: 'Tea', emoji: '🍵' },
+        { name: 'Burger', emoji: '🍔' }, { name: 'Sandwich', emoji: '🥪' },
+        { name: 'Fried Chicken', emoji: '🍗' }, { name: 'Pizza Slice', emoji: '🍕' },
+        { name: 'Cake', emoji: '🍰' }, { name: 'Soup', emoji: '🥣' },
+        { name: 'Salad', emoji: '🥗' }, { name: 'Coke', emoji: '🥤' },
+        { name: 'Hotdog', emoji: '🌭' }, { name: 'Ice Cream', emoji: '🍦' },
+        { name: 'Juice', emoji: '🧃' }, { name: 'French Fries', emoji: '🍟' }
+    ];
+
+    let scores = [];
+    let activeGroupIdx = 0;
+    let cart = [];
+    let targetItems = {};
+    let currentSpeechText = "";
+    let timeLeft = 60;
+    let timerInterval;
+    let isRoundActive = false;
+
+    const winSfx = new Audio('https://actions.google.com/sounds/v1/foley/positive_beeps.ogg');
+    const buzzSfx = new Audio('https://actions.google.com/sounds/v1/alarms/alarm_clock_short_beeps.ogg');
+
+    function initGame(num) {
+        scores = Array(num).fill(0);
+        document.getElementById('setup-overlay').style.display = 'none';
+        randomizePrices();
+        renderSidebar();
+    }
+
+    function randomizePrices() {
+        foodItems.forEach(i => i.price = Math.floor(Math.random() * 41) + 10);
+        renderMenu();
+    }
+
+    function renderMenu() {
+        const grid = document.getElementById('menu-grid');
+        grid.innerHTML = foodItems.map(item => `
+            <div class="item-card" onclick="addToCart('${item.name}')">
+                <div class="item-name"><b>${item.name}</b></div>
+                <div class="emoji">${item.emoji}</div>
+                <div class="price-tag">$${item.price}</div>
+            </div>
+        `).join('');
+    }
+
+    function renderSidebar() {
+        const container = document.getElementById('scores-container');
+        container.innerHTML = scores.map((s, i) => `
+            <div class="group-row ${i === activeGroupIdx ? 'active-group' : ''}">
+                <span>Group ${i+1}</span> <b>${s}</b>
+            </div>
+        `).join('');
+    }
+
+    function startRound() {
+        if(isRoundActive || activeGroupIdx >= scores.length) return;
+        isRoundActive = true;
+        timeLeft = 60;
+        document.getElementById('start-btn').style.visibility = 'hidden';
+        generateNewOrder();
+        timerInterval = setInterval(() => {
+            timeLeft--;
+            document.getElementById('clock').innerText = timeLeft;
+            if(timeLeft <= 0) endRound();
+        }, 1000);
+    }
+
+    function generateNewOrder() {
+        cart = []; targetItems = {}; updateReceipt(); randomizePrices();
+        const variationCount = Math.floor(Math.random() * 3) + 1;
+        let speechParts = [];
+        for(let i=0; i<variationCount; i++) {
+            const item = foodItems[Math.floor(Math.random() * foodItems.length)];
+            const qty = Math.floor(Math.random() * 3) + 1;
+            targetItems[item.name] = (targetItems[item.name] || 0) + qty;
+            let nameDisplay = item.name;
+            if(qty > 1) {
+                if(nameDisplay.endsWith('y')) nameDisplay = nameDisplay.slice(0,-1) + 'ies';
+                else if(!nameDisplay.endsWith('es')) nameDisplay += 's';
+                speechParts.push(`${qty} ${nameDisplay}`);
+            } else { speechParts.push(`a ${nameDisplay}`); }
+        }
+        currentSpeechText = "Can I have " + speechParts.join(", and ") + "?";
+        replayOrder();
+    }
+
+    function replayOrder() {
+        const utter = new SpeechSynthesisUtterance(currentSpeechText);
+        utter.rate = 0.85;
+        window.speechSynthesis.speak(utter);
+    }
+
+    function addToCart(name) {
+        if(!isRoundActive) return;
+        cart.push(foodItems.find(f => f.name === name));
+        updateReceipt();
+    }
+
+    function undo() { cart.pop(); updateReceipt(); }
+
+    function updateReceipt() {
+        const area = document.getElementById('receipt-content');
+        area.innerHTML = cart.map(i => `<div>${i.emoji} ${i.name} ($${i.price})</div>`).join('');
+        document.getElementById('total-val').innerText = cart.reduce((acc, i) => acc + i.price, 0);
+    }
+
+    function submitOrder() {
+        if(!isRoundActive) return;
+        let inputCounts = {};
+        cart.forEach(i => inputCounts[i.name] = (inputCounts[i.name] || 0) + 1);
+        const isCorrect = JSON.stringify(Object.entries(targetItems).sort()) === JSON.stringify(Object.entries(inputCounts).sort());
+        if(isCorrect) {
+            winSfx.play();
+            scores[activeGroupIdx]++;
+            renderSidebar();
+            generateNewOrder();
+        } else {
+            buzzSfx.play();
+            const x = document.getElementById('error-x');
+            x.style.display = 'flex';
+            setTimeout(() => x.style.display = 'none', 800);
+            cart = [];
+            updateReceipt();
+        }
+    }
+
+    function endRound() {
+        clearInterval(timerInterval);
+        isRoundActive = false;
+        
+        // Auto-advance logic
+        activeGroupIdx++;
+        
+        if(activeGroupIdx < scores.length) {
+            document.getElementById('start-btn').style.visibility = 'visible';
+            document.getElementById('start-btn').innerText = `START GROUP ${activeGroupIdx + 1}`;
+            renderSidebar();
+            // Clear screen for next group
+            cart = [];
+            updateReceipt();
+            document.getElementById('clock').innerText = "60";
+        } else {
+            announceFinalWinner();
+        }
+    }
+
+    function announceFinalWinner() {
+        const top = Math.max(...scores);
+        const win = scores.map((s, i) => s === top ? `Group ${i+1}` : null).filter(n => n);
+        const overlay = document.getElementById('setup-overlay');
+        overlay.style.display = 'flex';
+        overlay.innerHTML = `<h1>🏁 GAME OVER 🏁</h1><p>Winner: ${win.join(" & ")} with ${top} orders!</p><button class="btn" onclick="location.reload()" style="background:var(--ff-red); color:white;">PLAY AGAIN</button>`;
+    }
+</script>
+</body>
+</html>
